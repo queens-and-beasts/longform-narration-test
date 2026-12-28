@@ -7,7 +7,7 @@ on:
         required: true
         default: shorts
         type: choice
-        options: [shorts, longform]
+        options: [shorts, longform, shorts2]
       voice:
         description: edge-tts voice
         required: false
@@ -47,6 +47,26 @@ jobs:
             done
             test "$size" -lt 15728640
             rm s$n.src.mp4
+          done
+
+      - name: Shorts2 - 15 s 720x1280 clips 11-26
+        if: inputs.mode == 'shorts2'
+        run: |
+          mkdir -p w/out && cd w
+          set -euo pipefail
+          for n in $(seq 11 26); do
+            url=$(jq -r --arg k "$n" '.[$k]' ../clips.json)
+            curl -fL --retry 3 -o s.src.mp4 "$url"
+            crf=26
+            while :; do
+              ffmpeg -y -loglevel error -i s.src.mp4 -t 15 -vf "scale=-2:1280,crop=720:1280,setsar=1" -c:v libx264 -preset veryfast -crf $crf -maxrate 2.5M -bufsize 5M -pix_fmt yuv420p -c:a aac -b:a 128k -movflags +faststart out/short_$n.mp4
+              size=$(stat -c%s out/short_$n.mp4)
+              echo "short_$n crf=$crf size=$size"
+              if [ "$size" -lt 6000000 ] || [ "$crf" -ge 36 ]; then break; fi
+              crf=$((crf+3))
+            done
+            test "$size" -lt 6291456
+            rm s.src.mp4
           done
 
       - name: Longform - fetch clips in order and make TTS per line
@@ -161,5 +181,5 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${{ inputs.mode }}-run-${GITHUB_RUN_NUMBER}"
-          if [ "${{ inputs.mode }}" = "shorts" ]; then ASSETS=$(ls w/out/short_*.mp4); else ASSETS=w/out/longform_ep1_v2.mp4; fi
+          if [ "${{ inputs.mode }}" != "longform" ]; then ASSETS=$(ls w/out/short_*.mp4); else ASSETS=w/out/longform_ep1_v2.mp4; fi
           gh release create "$TAG" $ASSETS --title "$TAG" --notes "run $GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"

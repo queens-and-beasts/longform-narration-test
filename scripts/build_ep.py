@@ -57,7 +57,9 @@ for i, line in enumerate(ko, 1):
 C = [dur('c%02d.mp4' % i) for i in range(1, N + 1)]
 NR = [dur('n%02d.mp3' % i) for i in range(1, N + 1)]
 S = [sum(C[:k]) for k in range(N)]
-TOTAL = sum(C) + 4.0
+FREEZE = 6.0 if NR[N - 1] + 0.5 > C[N - 1] else 4.0
+TOTAL = sum(C) + FREEZE
+open('freeze.txt', 'w').write(str(FREEZE))
 
 def split_long(s, limit=110):
     if len(s) <= limit:
@@ -92,7 +94,7 @@ for k in range(N):
     a = S[k] + 0.8
     b = S[k] + 0.5 + NR[k]
     if k == N - 1:
-        b = TOTAL
+        b = sum(C) + FREEZE - 0.5
     acc = 0
     for u in units:
         st = a + (b - a) * acc / tot

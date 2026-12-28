@@ -8,6 +8,16 @@ on:
         default: shorts
         type: choice
         options: [shorts, longform]
+      voice:
+        description: edge-tts voice
+        required: false
+        default: ko-KR-SunHiNeural
+        type: string
+      rate:
+        description: edge-tts rate
+        required: false
+        default: '+15%'
+        type: string
 permissions:
   contents: write
 jobs:
@@ -41,6 +51,9 @@ jobs:
 
       - name: Longform - fetch clips in order and make TTS per line
         if: inputs.mode == 'longform'
+        env:
+          VOICE: ${{ inputs.voice }}
+          RATE: ${{ inputs.rate }}
         run: |
           set -euo pipefail
           mkdir -p w/out && cd w
@@ -50,8 +63,17 @@ jobs:
             url=$(jq -r --arg k "$n" '.[$k]' ../clips.json)
             curl -fL --retry 3 -o c$p.mp4 "$url"
           done
+          pip install -q edge-tts || true
           python3 - <<'PYEOF'
-          import urllib.parse, urllib.request, time, re, subprocess
+          import os, re, time, urllib.parse, urllib.request, subprocess, asyncio
+          VOICE=os.environ.get('VOICE','ko-KR-SunHiNeural'); RATE=os.environ.get('RATE','+15%')
+          try:
+              import edge_tts
+              EDGE_OK=True
+          except Exception as e:
+              print('edge-tts import failed', e); EDGE_OK=False
+          async def edge_save(text, fn):
+              await edge_tts.Communicate(text, VOICE, rate=RATE, pitch='+2Hz').save(fn)
           lines=[l.strip() for l in open('../narration.txt',encoding='utf-8') if l.strip()]
           assert len(lines)==12, len(lines)
           for i,line in enumerate(lines,1):
@@ -65,14 +87,26 @@ jobs:
               if cur: chunks.append(cur)
               lst=[]
               for j,c in enumerate(chunks):
-                  url='https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=ko&q='+urllib.parse.quote(c)
-                  req=urllib.request.Request(url,headers={'User-Agent':'Mozilla/5.0'})
-                  data=urllib.request.urlopen(req,timeout=60).read()
-                  fn='tts_%02d_%d.mp3'%(i,j); open(fn,'wb').write(data); lst.append(fn)
-                  time.sleep(2)
+                  fn='tts_%02d_%d.mp3'%(i,j)
+                  done=False
+                  if EDGE_OK:
+                      try:
+                          asyncio.run(edge_save(c, fn)); done=os.path.getsize(fn)>1000
+                          print('edge',i,j,os.path.getsize(fn))
+                      except Exception as e:
+                          print('edge failed', i, j, repr(e)[:200])
+                  if not done:
+                      url='https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=ko&q='+urllib.parse.quote(c)
+                      req=urllib.request.Request(url,headers={'User-Agent':'Mozilla/5.0'})
+                      data=urllib.request.urlopen(req,timeout=60).read()
+                      open('g.mp3','wb').write(data)
+                      subprocess.run(['ffmpeg','-y','-loglevel','error','-i','g.mp3','-af','atempo=1.18','-ar','44100','-ac','2',fn],check=True)
+                      print('google fallback',i,j)
+                      time.sleep(2)
+                  lst.append(fn)
               with open('n%02d.list'%i,'w') as f:
                   for fn in lst: f.write("file '%s'\n"%fn)
-              subprocess.run(['ffmpeg','-y','-loglevel','error','-f','concat','-safe','0','-i','n%02d.list'%i,'-c','copy','n%02d.mp3'%i],check=True)
+              subprocess.run(['ffmpeg','-y','-loglevel','error','-f','concat','-safe','0','-i','n%02d.list'%i,'-ar','44100','-ac','2','-c:a','libmp3lame','-b:a','128k','n%02d.mp3'%i],check=True)
               print('narration',i,len(chunks),'chunks')
           PYEOF
 
@@ -113,13 +147,13 @@ jobs:
             vb=$(python3 -c "print(int(18.5e6*8*$F/$D)-64000)")
             echo "attempt $attempt video bitrate $vb"
             ff -y -loglevel error $INS -filter_complex "$FC" -map "[vf]" -map "[af]" -c:v libx264 -preset medium -b:v $vb -maxrate $((vb*12/10)) -bufsize $((vb*2)) -pass 1 -passlogfile pl -c:a aac -b:a 64k -f null /dev/null
-            ff -y -loglevel error $INS -filter_complex "$FC" -map "[vf]" -map "[af]" -c:v libx264 -preset medium -b:v $vb -maxrate $((vb*12/10)) -bufsize $((vb*2)) -pass 2 -passlogfile pl -c:a aac -b:a 64k -movflags +faststart out/longform_ep1.mp4
-            size=$(stat -c%s out/longform_ep1.mp4); echo "size=$size"
+            ff -y -loglevel error $INS -filter_complex "$FC" -map "[vf]" -map "[af]" -c:v libx264 -preset medium -b:v $vb -maxrate $((vb*12/10)) -bufsize $((vb*2)) -pass 2 -passlogfile pl -c:a aac -b:a 64k -movflags +faststart out/longform_ep1_v2.mp4
+            size=$(stat -c%s out/longform_ep1_v2.mp4); echo "size=$size"
             if [ "$size" -le 19000000 ]; then ok=1; break; fi
             F=$(python3 -c "print($F*0.92)")
           done
           test "$ok" = 1
-          ffprobe -v error -show_entries format=duration:stream=codec_type,width,height -of compact out/longform_ep1.mp4
+          ffprobe -v error -show_entries format=duration:stream=codec_type,width,height -of compact out/longform_ep1_v2.mp4
 
       - name: Publish release assets
         env:
@@ -127,5 +161,5 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${{ inputs.mode }}-run-${GITHUB_RUN_NUMBER}"
-          if [ "${{ inputs.mode }}" = "shorts" ]; then ASSETS=$(ls w/out/short_*.mp4); else ASSETS=w/out/longform_ep1.mp4; fi
+          if [ "${{ inputs.mode }}" = "shorts" ]; then ASSETS=$(ls w/out/short_*.mp4); else ASSETS=w/out/longform_ep1_v2.mp4; fi
           gh release create "$TAG" $ASSETS --title "$TAG" --notes "run $GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"

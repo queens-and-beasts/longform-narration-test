@@ -13,6 +13,11 @@ on:
         required: false
         default: ko-KR-SunHiNeural
         type: string
+      keys:
+        description: clip keys for shorts2 (space separated)
+        required: false
+        default: '11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26'
+        type: string
       rate:
         description: edge-tts rate
         required: false
@@ -49,12 +54,14 @@ jobs:
             rm s$n.src.mp4
           done
 
-      - name: Shorts2 - 15 s 720x1280 clips 11-26
+      - name: Shorts2 - 15 s 720x1280 clips
         if: inputs.mode == 'shorts2'
+        env:
+          KEYS: ${{ inputs.keys }}
         run: |
           mkdir -p w/out && cd w
           set -euo pipefail
-          for n in $(seq 11 26); do
+          for n in $KEYS; do
             url=$(jq -r --arg k "$n" '.[$k]' ../clips.json)
             curl -fL --retry 3 -o s.src.mp4 "$url"
             crf=26

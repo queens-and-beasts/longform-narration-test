@@ -81,6 +81,13 @@ jobs:
         run: |
           set -euo pipefail
           cd w
+          for i in $(seq -w 1 12); do
+            if [ -z "$(ffprobe -v error -select_streams a -show_entries stream=index -of csv=p=0 c$i.mp4)" ]; then
+              echo "clip $i has no audio, adding silence"
+              ffmpeg -y -loglevel error -i c$i.mp4 -f lavfi -i anullsrc=r=44100:cl=stereo -map 0:v -map 1:a -shortest -c:v copy -c:a aac c$i.fix.mp4
+              mv c$i.fix.mp4 c$i.mp4
+            fi
+          done
           INS=""; FC=""; CIN=""
           for k in $(seq 0 11); do
             i=$(printf %02d $((k+1)))

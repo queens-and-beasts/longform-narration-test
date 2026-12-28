@@ -76,11 +76,20 @@ def split_long(s, limit=110):
     _, left, right = min(comma or cands)
     return split_long(left, limit) + split_long(right, limit)
 
+def fit2(u):
+    if len(textwrap.wrap(u, width=36)) <= 2:
+        return [u]
+    sp = [m.start() for m in re.finditer(r' ', u)]
+    mid = len(u) / 2
+    cut = min(sp, key=lambda p: abs(p - mid))
+    return fit2(u[:cut]) + fit2(u[cut + 1:])
+
 cues = []
 for k in range(N):
     units = []
     for sent in re.split(r'(?<=[.!?])\s+', en[k].strip()):
-        units += split_long(sent)
+        for piece in split_long(sent):
+            units += fit2(piece)
     tot = sum(len(u) for u in units)
     a = S[k] + 0.8
     b = S[k] + 0.5 + NR[k]
@@ -121,6 +130,10 @@ with open('sub.ass', 'w', encoding='utf-8') as f:
 with open(SRT_OUT, 'w', encoding='utf-8') as f:
     for idx, (s_, e_, lines) in enumerate(cues, 1):
         f.write('%d\n%s --> %s\n%s\n\n' % (idx, ts_srt(s_), ts_srt(e_), '\n'.join(lines)))
+for name, off in (('frame_times_3s.txt', 3.0), ('frame_times_10s.txt', 10.0)):
+    with open(name, 'w') as f:
+        for k in range(N):
+            f.write('%.2f\n' % (S[k] + off))
 with open('frame_times.txt', 'w') as f:
     for k in range(N):
         f.write('%.2f\n' % (S[k] + 0.5 + NR[k] * 0.5))

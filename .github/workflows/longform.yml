@@ -246,26 +246,16 @@ jobs:
         run: |
           set -euo pipefail
           cd w
-          if [ "${{ inputs.mode }}" = "longform3" ]; then OUTF=longform_ep1_v3.mp4; else OUTF=longform_ep2.mp4; fi
-          if [ "${{ inputs.mode }}" = "longform3" ]; then
-            for T in 3s 10s; do
-              i=0
-              while read t; do
-                i=$((i+1))
-                ffmpeg -nostdin -y -loglevel error -ss "$t" -i out/$OUTF -frames:v 1 -vf scale=360:640 g${T}$(printf %02d $i).jpg
-              done < frame_times_${T}.txt
-              ffmpeg -nostdin -y -loglevel error -i g${T}%02d.jpg -vf tile=4x3 -frames:v 1 out/frames_ep1_${T}.jpg
-            done
-            ls -l out/frames_ep1_3s.jpg out/frames_ep1_10s.jpg
-          else
+          if [ "${{ inputs.mode }}" = "longform3" ]; then E=ep1; OUTF=longform_ep1_v3.mp4; else E=ep2; OUTF=longform_ep2.mp4; fi
+          for T in 3s 10s; do
             i=0
             while read t; do
               i=$((i+1))
-              ffmpeg -nostdin -y -loglevel error -ss "$t" -i out/$OUTF -frames:v 1 -vf scale=360:640 f$(printf %02d $i).jpg
-            done < frame_times.txt
-            ffmpeg -nostdin -y -loglevel error -i f%02d.jpg -vf tile=4x3 -frames:v 1 out/frames_ep2.jpg
-            ls -l out/frames_ep2.jpg
-          fi
+              ffmpeg -nostdin -y -loglevel error -ss "$t" -i out/$OUTF -frames:v 1 -vf scale=360:640 g${T}$(printf %02d $i).jpg
+            done < frame_times_${T}.txt
+            ffmpeg -nostdin -y -loglevel error -i g${T}%02d.jpg -vf tile=4x3 -frames:v 1 out/frames_${E}_${T}.jpg
+          done
+          ls -l out/frames_${E}_3s.jpg out/frames_${E}_10s.jpg
 
       - name: Publish release assets
         env:
@@ -277,6 +267,6 @@ jobs:
             shorts|shorts2) ASSETS=$(ls w/out/short_*.mp4) ;;
             longform) ASSETS=w/out/longform_ep1_v2.mp4 ;;
             longform3) ASSETS="w/out/longform_ep1_v3.mp4 w/out/english.srt w/out/frames_ep1_3s.jpg w/out/frames_ep1_10s.jpg" ;;
-            longform2) ASSETS="w/out/longform_ep2.mp4 w/out/english_ep2.srt w/out/frames_ep2.jpg" ;;
+            longform2) ASSETS="w/out/longform_ep2.mp4 w/out/english_ep2.srt w/out/frames_ep2_3s.jpg w/out/frames_ep2_10s.jpg" ;;
           esac
           gh release create "$TAG" $ASSETS --title "$TAG" --notes "run $GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"

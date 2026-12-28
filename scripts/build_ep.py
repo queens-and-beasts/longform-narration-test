@@ -77,12 +77,10 @@ def split_long(s, limit=110):
     return split_long(left, limit) + split_long(right, limit)
 
 def fit2(u):
-    if len(textwrap.wrap(u, width=36)) <= 2:
+    if len(textwrap.wrap(u, width=36)) <= 3:
         return [u]
-    sp = [m.start() for m in re.finditer(r' ', u)]
-    mid = len(u) / 2
-    cut = min(sp, key=lambda p: abs(p - mid))
-    return fit2(u[:cut]) + fit2(u[cut + 1:])
+    parts = split_long(u, limit=0)
+    return parts if len(parts) > 1 else [u]
 
 cues = []
 for k in range(N):

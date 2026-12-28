@@ -186,6 +186,7 @@ jobs:
       - name: Narration EP - fetch clips and build TTS and subtitles
         if: inputs.mode == 'longform3' || inputs.mode == 'longform2' || inputs.mode == 'longform4'
         env:
+          SENT_ONLY: '1'
           VOICE: ${{ inputs.voice }}
           RATE: ${{ inputs.rate }}
         run: |

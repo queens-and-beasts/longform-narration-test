@@ -81,6 +81,7 @@ jobs:
         run: |
           set -euo pipefail
           cd w
+          ff() { ffmpeg "$@" 2>>err.txt || { echo "::error::$(tail -n 8 err.txt | tr '\n' ' ' | cut -c1-900)"; exit 1; }; }
           for i in $(seq -w 1 12); do
             if [ -z "$(ffprobe -v error -select_streams a -show_entries stream=index -of csv=p=0 c$i.mp4)" ]; then
               echo "clip $i has no audio, adding silence"
@@ -111,8 +112,8 @@ jobs:
           for attempt in 1 2 3; do
             vb=$(python3 -c "print(int(18.5e6*8*$F/$D)-64000)")
             echo "attempt $attempt video bitrate $vb"
-            ffmpeg -y -loglevel error $INS -filter_complex "$FC" -map "[vf]" -c:v libx264 -preset medium -b:v $vb -maxrate $((vb*12/10)) -bufsize $((vb*2)) -pass 1 -passlogfile pl -an -f null /dev/null
-            ffmpeg -y -loglevel error $INS -filter_complex "$FC" -map "[vf]" -map "[af]" -c:v libx264 -preset medium -b:v $vb -maxrate $((vb*12/10)) -bufsize $((vb*2)) -pass 2 -passlogfile pl -c:a aac -b:a 64k -movflags +faststart out/longform_ep1.mp4
+            ff -y -loglevel error $INS -filter_complex "$FC" -map "[vf]" -c:v libx264 -preset medium -b:v $vb -maxrate $((vb*12/10)) -bufsize $((vb*2)) -pass 1 -passlogfile pl -an -f null /dev/null
+            ff -y -loglevel error $INS -filter_complex "$FC" -map "[vf]" -map "[af]" -c:v libx264 -preset medium -b:v $vb -maxrate $((vb*12/10)) -bufsize $((vb*2)) -pass 2 -passlogfile pl -c:a aac -b:a 64k -movflags +faststart out/longform_ep1.mp4
             size=$(stat -c%s out/longform_ep1.mp4); echo "size=$size"
             if [ "$size" -le 19000000 ]; then ok=1; break; fi
             F=$(python3 -c "print($F*0.92)")

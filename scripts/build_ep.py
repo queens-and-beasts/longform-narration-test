@@ -59,31 +59,37 @@ NR = [dur('n%02d.mp3' % i) for i in range(1, N + 1)]
 S = [sum(C[:k]) for k in range(N)]
 TOTAL = sum(C) + 4.0
 
-def pieces(s, maxlen=70):
-    out, cur = [], ''
-    for w_ in s.split():
-        if cur and len(cur) + 1 + len(w_) > maxlen:
-            out.append(cur); cur = w_
+def split_long(s, limit=110):
+    if len(s) <= limit:
+        return [s]
+    cands = []
+    for m in re.finditer(r',\s+|\s+and\s+|\s+but\s+', s):
+        if m.group().startswith(','):
+            left, right = s[:m.start() + 1], s[m.end():]
         else:
-            cur = (cur + ' ' + w_).strip()
-    if cur: out.append(cur)
-    return out
+            left, right = s[:m.start()], s[m.end():]
+        if len(left) >= 20 and len(right) >= 20:
+            cands.append((abs(len(left) - len(s) / 2), left, right))
+    if not cands:
+        return [s]
+    _, left, right = min(cands)
+    return split_long(left, limit) + split_long(right, limit)
 
 cues = []
 for k in range(N):
-    ps = []
-    for sent in re.split(r'(?<=[.!?])\s+', en[k]):
-        ps += pieces(sent)
-    total_chars = sum(len(p) for p in ps)
-    t0 = S[k] + 0.5
+    units = []
+    for sent in re.split(r'(?<=[.!?])\s+', en[k].strip()):
+        units += split_long(sent)
+    tot = sum(len(u) for u in units)
+    a = S[k] + 0.8
+    b = S[k] + 0.5 + NR[k]
+    if k == N - 1:
+        b = TOTAL
     acc = 0
-    for j, p in enumerate(ps):
-        start = t0 + NR[k] * acc / total_chars
-        acc += len(p)
-        end = t0 + NR[k] * acc / total_chars
-        if k == N - 1 and j == len(ps) - 1:
-            end = TOTAL
-        cues.append((start, end, textwrap.wrap(p, width=32)))
+    for u in units:
+        st = a + (b - a) * acc / tot
+        acc += len(u)
+        cues.append((st, a + (b - a) * acc / tot, textwrap.wrap(u, width=36)))
 
 def ts_ass(t):
     cs = int(round(t * 100))
@@ -102,7 +108,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,DejaVu Sans,34,&H00FFFFFF,&H000000FF,&H00000000,&H99000000,-1,0,0,0,100,100,0,0,3,6,0,2,40,40,260,1
+Style: Default,DejaVu Sans,32,&H00FFFFFF,&H000000FF,&H00000000,&H99000000,-1,0,0,0,100,100,0,0,3,6,0,2,40,40,260,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text

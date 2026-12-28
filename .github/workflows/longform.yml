@@ -150,6 +150,7 @@ jobs:
               mv c$i.fix.mp4 c$i.mp4
             fi
           done
+          FZ=$(cat freeze.txt 2>/dev/null || echo 4)
           INS=""; FC=""; CIN=""
           for k in $(seq 0 11); do
             i=$(printf %02d $((k+1)))
@@ -163,11 +164,11 @@ jobs:
             FC="$FC[$k:v]scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[v$k];"
             FC="$FC[$k:a]aresample=44100,aformat=channel_layouts=stereo,volume=0.251[m$k];"
             FC="$FC[$((k+12)):a]aresample=44100,aformat=channel_layouts=stereo,adelay=500|500[n$k];"
-            FC="$FC[m$k][n$k]amix=inputs=2:normalize=0:duration=first[a$k];"
+            FC="$FC[m$k][n$k]amix=inputs=2:normalize=0:duration=longest[a$k];"
             CIN="$CIN[v$k][a$k]"
           done
-          FC="$FC$CIN"'concat=n=12:v=1:a=1[vc][ac];[vc]tpad=stop_mode=clone:stop_duration=4[vf];[ac]apad=pad_dur=4[af]'
-          D=$(for i in $(seq -w 1 12); do ffprobe -v error -show_entries format=duration -of csv=p=0 c$i.mp4; done | python3 -c "import sys;print(sum(float(x) for x in sys.stdin)+4)")
+          FC="$FC$CIN""concat=n=12:v=1:a=1[vc][ac];[vc]tpad=stop_mode=clone:stop_duration=$FZ,subtitles=sub.ass[vf];[ac]apad=pad_dur=$FZ[af]"
+          D=$(for i in $(seq -w 1 12); do ffprobe -v error -show_entries format=duration -of csv=p=0 c$i.mp4; done | python3 -c "import sys;print(sum(float(x) for x in sys.stdin)+float(open('freeze.txt').read()))")
           echo "total duration (s) approx: $D"
           F=1.0; ok=0
           for attempt in 1 2 3; do
@@ -190,7 +191,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p w/out
-          if [ "${{ inputs.mode }}" = "longform3" ]; then KEYS="416 418 419 420 421 422 423 424 425 426 427 417"; NARR=narration.txt; ENG=english_ep1.txt; SRTN=english.srt; else KEYS="11 12 13 14 15 16 17 18 19 20 21 22"; NARR=narration_ep2.txt; ENG=english_ep2.txt; SRTN=english_ep2.srt; fi
+          if [ "${{ inputs.mode }}" = "longform3" ]; then KEYS="416 421 417 418 419 420 423 424 422 425 426 427"; NARR=narration.txt; ENG=english_ep1.txt; SRTN=english.srt; else KEYS="11 12 13 14 15 16 17 18 19 20 21 22"; NARR=narration_ep2.txt; ENG=english_ep2.txt; SRTN=english_ep2.srt; fi
           i=0
           for n in $KEYS; do
             i=$((i+1)); p=$(printf %02d $i)

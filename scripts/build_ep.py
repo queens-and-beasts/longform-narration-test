@@ -72,7 +72,8 @@ def split_long(s, limit=110):
             cands.append((abs(len(left) - len(s) / 2), left, right))
     if not cands:
         return [s]
-    _, left, right = min(cands)
+    comma = [c for c in cands if c[1].endswith(',')]
+    _, left, right = min(comma or cands)
     return split_long(left, limit) + split_long(right, limit)
 
 cues = []

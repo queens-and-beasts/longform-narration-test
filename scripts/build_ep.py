@@ -78,7 +78,15 @@ def split_long(s, limit=110):
     _, left, right = min(comma or cands)
     return split_long(left, limit) + split_long(right, limit)
 
+def wrapcue(u):
+    w = 36
+    if os.environ.get('SENT_ONLY') and len(textwrap.wrap(u, width=36)) > 3:
+        w = -(-len(u) // 3) + 2
+    return textwrap.wrap(u, width=w)
+
 def fit2(u):
+    if os.environ.get('SENT_ONLY'):
+        return [u]
     if len(textwrap.wrap(u, width=36)) <= 3:
         return [u]
     parts = split_long(u, limit=0)
@@ -88,7 +96,7 @@ cues = []
 for k in range(N):
     units = []
     for sent in re.split(r'(?<=[.!?])\s+', en[k].strip()):
-        for piece in split_long(sent):
+        for piece in ([sent] if os.environ.get('SENT_ONLY') else split_long(sent)):
             units += fit2(piece)
     tot = sum(len(u) for u in units)
     a = S[k] + 0.8
@@ -99,7 +107,7 @@ for k in range(N):
     for u in units:
         st = a + (b - a) * acc / tot
         acc += len(u)
-        cues.append((st, a + (b - a) * acc / tot, textwrap.wrap(u, width=36)))
+        cues.append((st, a + (b - a) * acc / tot, wrapcue(u)))
 
 def ts_ass(t):
     cs = int(round(t * 100))

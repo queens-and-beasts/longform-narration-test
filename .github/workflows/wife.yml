@@ -1,0 +1,20 @@
+name: wife-build
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-nanum && pip install -q edge-tts
+      - name: Build wife episode 1
+        run: python3 build_wife.py
+      - name: Publish release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "wife1-run-${GITHUB_RUN_NUMBER}" w/out/wife_ep1.mp4 w/out/wife_ep1_ko.srt w/out/wife_frames_3s.jpg w/out/wife_frames_10s.jpg --title "wife1-run-${GITHUB_RUN_NUMBER}" --notes "run $GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"

@@ -1,0 +1,38 @@
+name: subs-build
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-nanum
+      - name: Burn bilingual subtitles
+        run: |
+          set -euo pipefail
+          curl -fL -o in.mp4 "https://github.com/queens-and-beasts/longform-narration-test/releases/download/input-598/598-vertical-9-16-15-seconds-cute-3d-animate-a72127.mp4"
+          FONT=/usr/share/fonts/truetype/nanum/NanumGothic.ttf
+          test -f "$FONT" || FONT=$(fc-list | grep -i nanumgothic | head -1 | cut -d: -f1)
+          echo "FONT=$FONT"
+          mkdir -p sub
+          printf '%s' '퇴근 시간 지났는데요.' > sub/ko1.txt
+          printf '%s' "It's past my quitting time." > sub/en1.txt
+          printf '%s' '번개 딱 한 번만 쳐 줘?' > sub/ko2.txt
+          printf '%s' "Just one lightning bolt, please?" > sub/en2.txt
+          printf '%s' '저 오늘 번개 일곱 번 쳤어요.' > sub/ko3.txt
+          printf '%s' "I've already zapped seven times today." > sub/en3.txt
+          printf '%s' '그럼 여덟 번째네?' > sub/ko4.txt
+          printf '%s' "Then this one's number eight!" > sub/en4.txt
+          D() { echo "drawtext=fontfile=$FONT:textfile=sub/$1.txt:fontsize=$2:fontcolor=white:borderw=$3:bordercolor=black:x=(w-text_w)/2:y=$4:enable='between(t,$5,$6)'"; }
+          VF="$(D en1 30 3 h-250 0 2.5),$(D ko1 40 4 h-170 0 2.5),$(D en2 30 3 h-250 2.8 4.0),$(D ko2 40 4 h-170 2.8 4.0),$(D en3 30 3 h-250 4.1 6.0),$(D ko3 40 4 h-170 4.1 6.0),$(D en4 30 3 h-250 6.2 8.2),$(D ko4 40 4 h-170 6.2 8.2)"
+          ffmpeg -y -hide_banner -loglevel error -i in.mp4 -vf "$VF" -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -c:a copy -movflags +faststart subs.mp4
+          for t in 2 5 7; do ffmpeg -y -hide_banner -loglevel error -ss $t -i subs.mp4 -frames:v 1 frame_${t}s.jpg; done
+          ls -la subs.mp4 frame_*.jpg
+      - name: Publish release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "subs-run-${GITHUB_RUN_NUMBER}" subs.mp4 frame_2s.jpg frame_5s.jpg frame_7s.jpg --title "subs-run-${GITHUB_RUN_NUMBER}" --notes "run $GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"

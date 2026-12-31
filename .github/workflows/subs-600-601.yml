@@ -1,0 +1,67 @@
+name: subs-build-600-601
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        id: ["600", "601"]
+    steps:
+      - name: Install tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-nanum
+      - name: Burn bilingual subtitles
+        env:
+          VID: ${{ matrix.id }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import glob, os, subprocess, urllib.request
+          vid = os.environ["VID"]
+          SRC = {
+            "600": "https://github.com/queens-and-beasts/longform-narration-test/releases/download/input-600/600-vertical-9-16-15-seconds-cute-3d-animate-074e94.mp4",
+            "601": "https://github.com/queens-and-beasts/longform-narration-test/releases/download/input-601/601-vertical-9-16-15-seconds-cute-3d-animate-8a4cbb.mp4",
+          }
+          CUES = {
+            "600": [
+              (1.0, 3.0, "이 정원 월세가 얼마인 줄 알아?", "Do you know what this garden's rent is?"),
+              (3.0, 4.0, "저는 번개로 내요.", "I pay in lightning."),
+              (4.1, 5.5, "나는 꽃잎으로 내.", "I pay in petals."),
+              (6.0, 8.5, "둘 다 석 달 밀렸어요.", "You're both three months behind."),
+              (9.0, 10.5, "헉!", "Gasp!"),
+            ],
+            "601": [
+              (0.0, 1.8, "저 휴가 내고 싶어요.", "I'd like to take a vacation."),
+              (2.0, 4.0, "그래, 번개 끝나고.", "Sure, after the lightning's over."),
+              (4.0, 6.0, "번개는 언제 끝나나요?", "When does the lightning end?"),
+              (6.0, 8.0, "내일도 있어.", "There's more tomorrow."),
+            ],
+          }
+          font = glob.glob("/usr/share/fonts/**/NanumGothic.ttf", recursive=True)[0]
+          print("FONT", font)
+          urllib.request.urlretrieve(SRC[vid], "in.mp4")
+          os.makedirs("sub", exist_ok=True)
+          filters = []
+          for i, (s, e, ko, en) in enumerate(CUES[vid]):
+            for name, text in (("en", en), ("ko", ko)):
+              with open(f"sub/{name}{i}.txt", "w", encoding="utf-8") as f:
+                f.write(text)
+            en_y, ko_y = "h-250", "h-170"
+            filters.append(f"drawtext=fontfile={font}:textfile=sub/en{i}.txt:fontsize=30:fontcolor=white:borderw=3:bordercolor=black:x=(w-text_w)/2:y={en_y}:enable='between(t,{s},{e})'")
+            filters.append(f"drawtext=fontfile={font}:textfile=sub/ko{i}.txt:fontsize=40:fontcolor=white:borderw=4:bordercolor=black:x=(w-text_w)/2:y={ko_y}:enable='between(t,{s},{e})'")
+          out = f"{vid}-subtitled-ko-en.mp4"
+          subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", "in.mp4", "-vf", ",".join(filters), "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", out], check=True)
+          for t in (3, 7):
+            subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-ss", str(t), "-i", out, "-frames:v", "1", f"{vid}-check-{t}s.jpg"], check=True)
+          subprocess.run(["ls", "-la", out, f"{vid}-check-3s.jpg", f"{vid}-check-7s.jpg"], check=True)
+          PY
+      - name: Publish release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VID: ${{ matrix.id }}
+        run: |
+          set -euo pipefail
+          gh release create "subs-run-${VID}" "${VID}-subtitled-ko-en.mp4" "${VID}-check-3s.jpg" "${VID}-check-7s.jpg" --title "subs-run-${VID}" --notes "run $GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"

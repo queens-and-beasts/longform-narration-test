@@ -1,0 +1,72 @@
+name: subs-build-609-608
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        id: ["609", "608"]
+    steps:
+      - name: Install tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-nanum
+      - name: Burn bilingual subtitles
+        env:
+          VID: ${{ matrix.id }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import glob, os, subprocess, urllib.request
+          vid = os.environ["VID"]
+          SRC = {
+            "609": "https://github.com/queens-and-beasts/longform-narration-test/releases/download/input-609/609-vertical-9-16-15-seconds-cute-3d-animate-19fc3f.mp4",
+            "608": "https://github.com/queens-and-beasts/longform-narration-test/releases/download/input-608/608-vertical-9-16-15-seconds-cute-3d-animate-1fce8c.mp4",
+          }
+          CUES = {
+            "609": [
+              (0.0, 2.0, "새해 복 많이 받으세요.", "Happy New Year."),
+              (2.0, 4.0, "올해는 칼퇴하게 해 주세요.", "Please let me leave on time this year."),
+              (4.0, 6.0, "올해는 제가 대신 번개 칠게요!", "I'll do the lightning for you this year!"),
+              (6.0, 7.0, "정말요?", "Really?"),
+              (11.0, 12.0, "정전기였네요.", "...It was static."),
+              (12.0, 14.5, "올해도 글렀네.", "This year's a lost cause too."),
+            ],
+            "608": [
+              (2.0, 4.0, "해태님, 새해 복 많이 받으세요!", "Happy New Year, Haetae!"),
+              (4.0, 5.0, "그래, 올해 소원이 뭐냐?", "So, what's your wish this year?"),
+              (5.0, 7.5, "저는 올해 살 안 찌게 해 주세요.", "Please don't let me gain weight this year."),
+              (8.0, 9.0, "그건 털이야?", "Is that fur?"),
+              (9.0, 10.0, "털이에요.", "It's fur."),
+              (10.0, 12.0, "그럼 괜찮아.", "Then it's fine."),
+              (12.0, 14.5, "나도 털이야.", "Mine's fur too."),
+            ],
+          }
+          font = glob.glob("/usr/share/fonts/**/NanumGothic.ttf", recursive=True)[0]
+          print("FONT", font)
+          urllib.request.urlretrieve(SRC[vid], "in.mp4")
+          os.makedirs("sub", exist_ok=True)
+          filters = []
+          for i, (s, e, ko, en) in enumerate(CUES[vid]):
+            for name, text in (("en", en), ("ko", ko)):
+              with open(f"sub/{name}{i}.txt", "w", encoding="utf-8") as f:
+                f.write(text)
+            en_y, ko_y = "h-270", "h-185"
+            win = f"gte(t,{s})*lt(t,{e})"
+            filters.append(f"drawtext=fontfile={font}:textfile=sub/en{i}.txt:fontsize=30:fontcolor=white:borderw=3:bordercolor=black:x=(w-text_w)/2:y={en_y}:enable='{win}'")
+            filters.append(f"drawtext=fontfile={font}:textfile=sub/ko{i}.txt:fontsize=40:fontcolor=white:borderw=4:bordercolor=black:x=(w-text_w)/2:y={ko_y}:enable='{win}'")
+          out = f"{vid}-subtitled-ko-en.mp4"
+          subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", "in.mp4", "-vf", ",".join(filters), "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", out], check=True)
+          for t in (5, 12):
+            subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-ss", str(t), "-i", out, "-frames:v", "1", f"{vid}-check-{t}s.jpg"], check=True)
+          subprocess.run(["ls", "-la", out, f"{vid}-check-5s.jpg", f"{vid}-check-12s.jpg"], check=True)
+          PY
+      - name: Publish release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VID: ${{ matrix.id }}
+        run: |
+          set -euo pipefail
+          gh release create "subs-run-${VID}" "${VID}-subtitled-ko-en.mp4" "${VID}-check-5s.jpg" "${VID}-check-12s.jpg" --title "subs-run-${VID}" --notes "run $GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"

@@ -1,0 +1,54 @@
+name: subs-build-618
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-nanum
+      - name: Burn bilingual subtitles
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import glob, os, subprocess, urllib.request
+          vid = "618"
+          SRC = "https://github.com/queens-and-beasts/longform-narration-test/releases/download/input-618/618-vertical-9-16-15-seconds-cute-3d-animate-186589.mp4"
+          CUES = [
+            (0.0, 2.2, "자기야, 내 핸드폰 어디 있어?", "Honey, where's my phone?"),
+            (2.2, 3.6, "손에 들고 계세요.", "It's in your hand."),
+            (3.8, 5.0, "아, 이거 말고 다른 핸드폰.", "Oh, not this one.\nMy other phone."),
+            (5.0, 6.2, "내 핸드폰 어디 있어?", "Where's my phone?"),
+            (6.4, 7.8, "엉덩이 밑에요.", "Under your butt."),
+            (8.0, 10.0, "역시 자기밖에 없어!", "I'd be lost without you!"),
+            (10.2, 11.5, "오늘 열한 번째예요.", "That's the eleventh\ntime today."),
+            (11.6, 13.0, "자기야, 내 핸드폰…", "Honey, my phone..."),
+            (13.2, 14.8, "전화 왔네요.", "You've got a call."),
+          ]
+          font = glob.glob("/usr/share/fonts/**/NanumGothic.ttf", recursive=True)[0]
+          print("FONT", font)
+          urllib.request.urlretrieve(SRC, "in.mp4")
+          os.makedirs("sub", exist_ok=True)
+          filters = []
+          for i, (s, e, ko, en) in enumerate(CUES):
+            for name, text in (("en", en), ("ko", ko)):
+              with open(f"sub/{name}{i}.txt", "w", encoding="utf-8") as f:
+                f.write(text)
+            en_y, ko_y = "h-300", "h-160"
+            win = f"gte(t,{s})*lt(t,{e})"
+            filters.append(f"drawtext=fontfile={font}:textfile=sub/en{i}.txt:fontsize=40:fontcolor=white:borderw=3:bordercolor=black:x=(w-text_w)/2:y={en_y}:line_spacing=8:enable='{win}'")
+            filters.append(f"drawtext=fontfile={font}:textfile=sub/ko{i}.txt:fontsize=40:fontcolor=white:borderw=3:bordercolor=black:x=(w-text_w)/2:y={ko_y}:line_spacing=8:enable='{win}'")
+          out = f"{vid}-subtitled-ko-en.mp4"
+          subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", "in.mp4", "-vf", ",".join(filters), "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", out], check=True)
+          for t, tag in (("3", "3s"), ("9", "9s"), ("14", "14s")):
+            subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-ss", t, "-i", out, "-frames:v", "1", f"{vid}-check-{tag}.jpg"], check=True)
+          subprocess.run(["ls", "-la", out, f"{vid}-check-3s.jpg", f"{vid}-check-9s.jpg", f"{vid}-check-14s.jpg"], check=True)
+          PY
+      - name: Publish release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "subs-run-618" "618-subtitled-ko-en.mp4" "618-check-3s.jpg" "618-check-9s.jpg" "618-check-14s.jpg" --title "subs-run-618" --notes "run $GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"

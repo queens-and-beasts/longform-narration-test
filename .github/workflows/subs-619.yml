@@ -16,7 +16,7 @@ jobs:
           python3 - <<'PY'
           import glob, os, subprocess, urllib.request
           vid = "619"
-          SRC = "https://github.com/queens-and-beasts/longform-narration-test/releases/download/input-619/input-619.mp4"
+          BASE = "https://github.com/queens-and-beasts/longform-narration-test/releases/download/input-619/"
           CUES = [
             (0.0, 2.0, ["Ugh, my arms hurt.", "My legs hurt too."], ["으, 팔이 아파. 다리도 아파."]),
             (2.0, 4.0, ["You were lying down", "all day yesterday?"], ["어제 하루 종일", "누워 계셨는데요?"]),
@@ -28,7 +28,12 @@ jobs:
           ]
           font = glob.glob("/usr/share/fonts/**/NanumGothic.ttf", recursive=True)[0]
           print("FONT", font)
-          urllib.request.urlretrieve(SRC, "in.mp4")
+          urllib.request.urlretrieve(BASE + "input-619-part-1.mp4", "p1.bin")
+          urllib.request.urlretrieve(BASE + "input-619-part-2.mp4", "p2.bin")
+          with open("in.mp4", "wb") as o:
+            for p in ("p1.bin", "p2.bin"):
+              o.write(open(p, "rb").read())
+          assert os.path.getsize("in.mp4") == 17576010, os.path.getsize("in.mp4")
           os.makedirs("sub", exist_ok=True)
           filters = []
           n = 0

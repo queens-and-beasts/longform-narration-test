@@ -1,0 +1,71 @@
+name: subs-run-623
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  subs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install ffmpeg and NanumGothic
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y ffmpeg fonts-nanum
+      - name: Download the three parts from release input-623
+        run: |
+          B=https://github.com/queens-and-beasts/longform-narration-test/releases/download/input-623
+          for i in 1 2 3; do curl -fL --retry 3 -o input-623.part$i.bin "$B/input-623.part$i.bin"; done
+          ls -l input-623.part*.bin
+      - name: Rejoin the parts and check the total size
+        run: |
+          cat input-623.part1.bin input-623.part2.bin input-623.part3.bin > input-623.mp4
+          SIZE=$(stat -c%s input-623.mp4)
+          echo "total bytes: $SIZE (expected 22353568)"
+          test "$SIZE" -eq 22353568
+          ffprobe -v error -show_entries stream=codec_type,width,height -of csv=p=0 input-623.mp4
+      - name: Burn English over Korean subtitles with drawtext
+        run: |
+          python3 - <<'PY'
+          import subprocess, glob
+          W, H = 720, 1280
+          FS, LH, BOTTOM = 30, 44, 1190
+          FONT = glob.glob('/usr/share/fonts/**/NanumGothic.ttf', recursive=True)[0]
+          cues = [
+            (0.0, 2.0, ["Honey, it'd be nice if you put your", "socks in the hamper."], ["자기야, 양말은 빨래통에 넣어 주면 좋겠어."]),
+            (2.0, 3.6, ["What she actually said was..."], ["방금 그거, 실제론 이랬어요."]),
+            (4.0, 6.2, ["How many times do I have to tell you", "to put your socks in the hamper!"], ["양말 좀 빨래통에 넣으라고 몇 번을 말해!"]),
+            (9.0, 10.8, ["I said that nicely, right?"], ["나 말 예쁘게 했지?"]),
+            (12.0, 14.5, ["Yes... lightning struck my ears."], ["네, 제 귀에는 번개가 쳤어요."]),
+          ]
+          filters = []
+          n = 0
+          for s, e, en, ko in cues:
+              lines = en + ko
+              L = len(lines)
+              for i, t in enumerate(lines):
+                  n += 1
+                  fn = f'line{n:02d}.txt'
+                  with open(fn, 'w', encoding='utf-8') as f:
+                      f.write(t)
+                  y = BOTTOM - (L - 1 - i) * LH
+                  filters.append(
+                      f"drawtext=fontfile='{FONT}':textfile={fn}:fontsize={FS}:fontcolor=white"
+                      f":borderw=2:bordercolor=black:x=(w-text_w)/2:y={y}"
+                      f":enable='gte(t,{s})*lt(t,{e})'")
+          vf = ','.join(filters)
+          cmd = ['ffmpeg', '-y', '-i', 'input-623.mp4', '-vf', vf,
+                 '-map', '0:v:0', '-map', '0:a?', '-c:v', 'libx264', '-preset', 'medium',
+                 '-crf', '20', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k',
+                 '-movflags', '+faststart', 'subtitled-623.mp4']
+          subprocess.run(cmd, check=True)
+          PY
+      - name: Verify output and extract check frames
+        run: |
+          ffprobe -v error -show_entries stream=width,height -show_entries format=duration,size -of default=nw=1 subtitled-623.mp4
+          for t in 1 5 13; do ffmpeg -y -ss $t -i subtitled-623.mp4 -frames:v 1 -q:v 2 623-check-${t}s.jpg; done
+          ls -l subtitled-623.mp4 623-check-*.jpg
+      - name: Publish output and frames to release subs-run-623
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create subs-run-623 subtitled-623.mp4 623-check-1s.jpg 623-check-5s.jpg 623-check-13s.jpg --repo "$GITHUB_REPOSITORY" --title subs-run-623 --notes "subs-run-623" || gh release upload subs-run-623 subtitled-623.mp4 623-check-1s.jpg 623-check-5s.jpg 623-check-13s.jpg --clobber --repo "$GITHUB_REPOSITORY"

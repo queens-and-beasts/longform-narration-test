@@ -1,0 +1,75 @@
+name: subs-build-664
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-nanum
+      - name: Rejoin input parts and verify
+        run: |
+          set -euo pipefail
+          B=https://github.com/queens-and-beasts/longform-narration-test/releases/download/input-664
+          curl -fL --retry 3 -o input-664-part-1.mp4 "$B/input-664-part-1.mp4"
+          curl -fL --retry 3 -o input-664-part-2.mp4 "$B/input-664-part-2.mp4"
+          curl -fL --retry 3 -o input-664-part-3.mp4 "$B/input-664-part-3.mp4"
+          sha256sum input-664-part-*.mp4
+          test "$(stat -c%s input-664-part-1.mp4)" = "1813550"
+          test "$(stat -c%s input-664-part-2.mp4)" = "1813550"
+          test "$(stat -c%s input-664-part-3.mp4)" = "1813549"
+          test "$(sha256sum input-664-part-1.mp4 | cut -d" " -f1)" = "ad6b0365820a6794b104bd288d7bfb9bdfa8a4b1e1274c9511690995d5c2ad5a"
+          test "$(sha256sum input-664-part-2.mp4 | cut -d" " -f1)" = "d2fb25162684af072c01a2a0cb93bab85e182588422575ccdc5ef260f6882687"
+          test "$(sha256sum input-664-part-3.mp4 | cut -d" " -f1)" = "6e4d105a7c72a1e92c90d89fbf9a909296c8402de265e1e00688646d27c0d589"
+          cat input-664-part-1.mp4 input-664-part-2.mp4 input-664-part-3.mp4 > in664.mp4
+          test "$(stat -c%s in664.mp4)" = "5440649"
+          ls -l in664.mp4
+          ffprobe -v error -show_entries stream=codec_type,width,height,duration -of compact in664.mp4
+      - name: Burn bilingual subtitles
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import glob, os, subprocess, json
+          vid = "664"
+          # (start, end, english lines, korean lines); end is excluded
+          CUES = [
+            (0.0, 2.0, ["Honey, can't you park here?"], ["자기야, 여기 주차 못 해?"]),
+            (2.0, 3.5, ["I can do it."], ["할 수 있어요."]),
+            (3.5, 5.5, ["No, more to the right!"], ["아니, 더 오른쪽!"]),
+            (5.5, 6.5, ["To the right?"], ["오른쪽이요?"]),
+            (6.5, 7.5, ["This way!"], ["이쪽!"]),
+            (9.0, 10.5, ["I'll walk."], ["걸어갈게요."]),
+          ]
+          probe = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "json", "in664.mp4"], check=True, capture_output=True, text=True).stdout)
+          W = probe["streams"][0]["width"]; H = probe["streams"][0]["height"]
+          fs_px = round(W * 0.05)
+          print("SIZE", W, H, "FS", fs_px)
+          font = glob.glob("/usr/share/fonts/**/NanumGothic.ttf", recursive=True)[0]
+          print("FONT", font)
+          os.makedirs("sub", exist_ok=True)
+          filters = []
+          for i, (s, e, en, ko_lines) in enumerate(CUES):
+              win = f"gte(t,{s})*lt(t,{e})"
+              allines = [("en", x) for x in en] + [("ko", x) for x in ko_lines]
+              L = len(allines)
+              step = 0.045
+              ys = [round(H * (0.89 - step * (L - 1 - k))) for k in range(L)]
+              for k, ((lang, line), y) in enumerate(zip(allines, ys)):
+                  fn = f"sub/{lang}{i}_{k}.txt"
+                  with open(fn, "w", encoding="utf-8") as f: f.write(line)
+                  filters.append(f"drawtext=fontfile={font}:textfile={fn}:fontsize={fs_px}:fontcolor=white:borderw=3:bordercolor=black:x=(w-text_w)/2:y={y}:enable='{win}'")
+          out = f"{vid}-subtitled-ko-en.mp4"
+          subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", "in664.mp4", "-vf", ",".join(filters), "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", out], check=True)
+          for t, tag in (("1", "1s"), ("3", "3s"), ("5", "5s"), ("10", "10s")):
+              subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-ss", t, "-i", out, "-frames:v", "1", f"{vid}-check-{tag}.jpg"], check=True)
+          subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height:format=duration", "-of", "compact", out], check=True)
+          subprocess.run(["ls", "-la", out, f"{vid}-check-1s.jpg", f"{vid}-check-3s.jpg", f"{vid}-check-5s.jpg", f"{vid}-check-10s.jpg"], check=True)
+          PY
+      - name: Publish release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "subs-run-664" "664-subtitled-ko-en.mp4" "664-check-1s.jpg" "664-check-3s.jpg" "664-check-5s.jpg" "664-check-10s.jpg" --title "subs-run-664" --notes "run $GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
